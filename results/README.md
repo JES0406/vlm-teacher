@@ -11,7 +11,7 @@ inicialización y el orden de los batches; los features son los mismos). El expo
 | T1 — Qwen3.5-27B, solo encoder + lineal | 89.03 ± 0.01 | 98.53 ± 0.02 | 89.71 ± 0.02 | 93.8 |
 | T2 — Qwen3.5-27B, modelo completo + lineal | 88.24 ± 0.09 | 98.01 ± 0.08 | 88.98 ± 0.14 | 96.1 |
 
-**Mejor teacher Qwen27B para S3/S4: T1 (variante A, `exports/A/`).** La diferencia con T2 es
+**Mejor teacher Qwen para S3/S4 (entre las dos variantes del 27B): T1 (variante A, `exports/A/`).** La diferencia con T2 es
 pequeña (~0,8 puntos) pero consistente entre semillas.
 
 Observaciones:
