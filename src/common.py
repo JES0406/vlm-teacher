@@ -114,7 +114,7 @@ def load_model(cfg: dict):
     ckpt = mcfg["checkpoint"]
     local = snapshot_download(ckpt, revision=mcfg.get("revision"), allow_patterns=[
         "*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "*.py"])
-    processor = AutoProcessor.from_pretrained(local)
+    processor = _build_processor(local, mcfg.get("processor"))
     model = AutoModelForImageTextToText.from_pretrained(
         local,
         dtype=DTYPES[mcfg.get("dtype", "bfloat16")],
@@ -125,6 +125,31 @@ def load_model(cfg: dict):
     info = {"checkpoint": ckpt, "snapshot": Path(local).name, "dtype": mcfg.get("dtype"),
             "architecture": type(model).__name__}
     return model, processor, info
+
+
+def _build_processor(local: str, pcfg: dict | None):
+    """AutoProcessor, unless the config asks to assemble it from standard Transformers parts.
+
+    Qwen4 ships its tokenizer/processor as repo code (trust_remote_code); its repo also has a
+    standard tokenizer + Jinja template in tokenizer-compat/ and a standard Qwen2-VL image
+    processor, which together with Qwen3VLProcessor need no remote code:
+        processor: {tokenizer_subfolder: tokenizer-compat}
+    """
+    from transformers import (AutoImageProcessor, AutoProcessor, AutoTokenizer, Qwen3VLProcessor,
+                              Qwen3VLVideoProcessor)
+
+    if not pcfg and (Path(local) / "tokenizer-compat").is_dir() and \
+            "auto_map" in json.loads((Path(local) / "preprocessor_config.json").read_text()):
+        pcfg = {"tokenizer_subfolder": "tokenizer-compat"}  # never run the repo's own code
+    if not pcfg:
+        return AutoProcessor.from_pretrained(local)
+    tok_dir = str(Path(local) / pcfg["tokenizer_subfolder"])
+    tokenizer = AutoTokenizer.from_pretrained(tok_dir)
+    image_processor = AutoImageProcessor.from_pretrained(local)
+    template = (Path(tok_dir) / "chat_template.jinja").read_text()
+    return Qwen3VLProcessor(image_processor=image_processor, tokenizer=tokenizer,
+                            video_processor=Qwen3VLVideoProcessor(),  # unused: images only
+                            chat_template=template)
 
 
 def base_model(model):

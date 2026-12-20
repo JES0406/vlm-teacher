@@ -9,6 +9,10 @@ Contract (PRD, phase 2):
   meta.json                                         checkpoint, resolution, layers, accuracy, commit
 Extra features that are not Layer Pairs go to extra/ (not part of the contract).
 
+The same arrays are also laid out (as hard links, no extra disk) the way TopKD-imat's
+CachedTeacher reads them (`topkd_imat/teachers/cached.py`, format "topkd-teacher-export" v1):
+  manifest.json, {train,test}/{orig,flip}/logits.npy, {train,test}/{orig,flip}/pair_<k>.npy
+
     python -m src.export --config configs/A.yaml
 """
 
@@ -33,6 +37,23 @@ def _place(src: Path, dst: Path) -> None:
         dst.hardlink_to(src)
     except OSError:
         shutil.copy2(src, dst)
+
+
+def write_topkd_layout(out: Path, n_pairs: int, n_classes: int, dims: list[int],
+                       source: dict) -> None:
+    """The layout and manifest of TopKD-imat's CachedTeacher, pointing at the same files."""
+    for split in SPLITS:
+        for v in VIEWS:
+            d = out / split / v
+            d.mkdir(parents=True, exist_ok=True)
+            _place(out / f"logits_{split}_{v}.npy", d / "logits.npy")
+            for k in range(n_pairs):
+                _place(out / f"features_pair{k}_{split}_{v}.npy", d / f"pair_{k}.npy")
+    write_json(out / "manifest.json", {
+        "format": "topkd-teacher-export", "version": 1, "dataset": "CIFAR-100",
+        "num_classes": n_classes, "layer_pairs": n_pairs, "dims": dims,
+        "splits": {s: {"size": N[s], "views": list(VIEWS)} for s in SPLITS},
+        "source": source})
 
 
 def validate(out: Path, n_pairs: int, n_classes: int, data_dir: str) -> dict:
@@ -107,6 +128,10 @@ def main():
         "commit": git_commit(),
     }
     write_json(out / "meta.json", meta)
+    write_topkd_layout(out, len(names), n_classes, list(dims.values()), {
+        k: meta[k] for k in ("teacher_id", "variant", "checkpoint", "checkpoint_snapshot",
+                             "resolution", "prompt", "layer_pairs", "commit")}
+        | {"probe_test_top1": pm["accuracy"]["test_orig"]["top1"]})
     print(json.dumps(meta["probe"]["accuracy"], indent=1))
     print("export OK:", out)
 

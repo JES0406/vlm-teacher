@@ -21,6 +21,8 @@ torch), equivalente en memoria a la restricción del PRD (~70 GB).
 | | | | B (completo) | 59 | 57,0 GB | 84,5 (96,6) |
 | Qwen3.5-35B-A3B-FP8 | FP8 (bloques) | 36,6 GB | A (encoder) | 356 | 39,5 GB | 85,5 (97,7) |
 | | | | B (completo) | 98 | 38,3 GB | 85,3 (96,5) |
+| Qwen4-35B-A3B-FP8 | FP8 (bloques) | 59,2 GB | A (encoder) | 351 | 62,2 GB | 83,1 (97,2) |
+| | | | B (completo) | 97 | 61,9 GB | 77,9 (94,6) |
 
 Probe rápido por Layer Pair (top-1), útil para TopKD:
 
@@ -28,6 +30,7 @@ Probe rápido por Layer Pair (top-1), útil para TopKD:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Qwen3.5-27B | 61,6 | 83,8 | 85,1 | 80,9 | 81,1 | 84,5 | 86,3 |
 | Qwen3.5-35B-A3B-FP8 | 63,0 | 85,3 | 85,5 | 73,8 | 67,6 | 85,3 | 86,1 |
+| Qwen4-35B-A3B-FP8 | 62,8 | 83,4 | 83,1 | 69,7 | 61,3 | 77,9 | 84,3 |
 
 ## Por qué el 27B
 
@@ -50,26 +53,23 @@ imágenes (train+test × orig+flip), asumible porque se hace una sola vez.
 | Qwen3.5-122B-A10B-FP8 / GPTQ-Int4 | No cabe en FP8 (~125 GB); Int4 (~65 GB) sin margen para activaciones y con cuantización agresiva |
 | Qwen3.5-35B-A3B (bf16) | 72 GB de pesos: no cabe; medido en FP8 (arriba) |
 | Qwen3.5-9B / 4B / 2B | Mismo encoder de visión (27 bloques, 1152) pero LLM más pequeño; sin ventaja sobre el 27B si este cabe |
-| **Qwen4-35B-A3B-FP8** | Más reciente (3 dic 2026), 60 GB en FP8. Su tokenizer/procesador viene como código propio del repo y exige `trust_remote_code=True`; la ejecución quedó bloqueada en esta sesión y no se midió. **Pendiente** si se autoriza (ver abajo) |
+| Qwen4-35B-A3B-FP8 | Más reciente (3 dic 2026). Cabe justo (62 GB de pico), pero rinde peor que los Qwen3.5 en ambas variantes, sobre todo en la B (77,9 frente a 84,5) |
 | Qwen3-VL-8B / 32B | Fallback del PRD; innecesario porque la familia Qwen3.5 cabe |
 
 Todos los Qwen3.5 comparten el mismo encoder de visión (27 bloques, ancho 1152, patch 16,
 merge 2×2); solo cambia la proyección del merger al ancho del LLM. Por eso la variante A apenas
 depende del tamaño del LLM.
 
-## Pendiente: Qwen4-35B-A3B
+## Nota sobre Qwen4-35B-A3B
 
-Es el candidato más nuevo. La arquitectura (`Qwen4MoeForConditionalGeneration`) está en
-Transformers 5.27.1, pero el procesador (`processing_qwen4.py`, `tokenization_qwen4.py`,
-`encoding_qwen4.py`) es código del repo de Qwen. Revisado a simple vista: solo importa
-transformers, tiktoken y la stdlib; sin red ni subprocesos. Para medirlo:
+La arquitectura (`Qwen4MoeForConditionalGeneration`) es nativa en Transformers 5.27.1, pero el
+`AutoProcessor` del repo apunta a código propio (`processing_qwen4.py`, tokenizer con tiktoken)
+que exige `trust_remote_code`. No se ejecuta: `src/common.py:_build_processor` monta el
+procesador con piezas estándar (tokenizer y plantilla de `tokenizer-compat/`, el
+`Qwen2VLImageProcessor` del repo y `Qwen3VLProcessor`), lo detecta solo y da 49 tokens de imagen
+a 224 px, como los Qwen3.5. Qwen4 usa hyper-connections (4 flujos residuales); el extractor
+promedia los flujos en las capas intermedias del LLM.
 
-```bash
-uv add tiktoken
-# pasar trust_remote_code=True a los from_pretrained de src/common.py:load_model
-uv run python -m src.select_model --config configs/A.yaml --config-b configs/B.yaml \
-    --checkpoint Qwen/Qwen4-35B-A3B-FP8 --n 1000 --probe-train 5000 --probe-test 2000
-```
-
-Ojo: 60 GB de pesos FP8 dejan ~14 GB para activaciones, y usa hyper-connections (el código de
-extracción ya promedia los flujos residuales de las capas intermedias).
+Hay además un montaje para servir Qwen4 con llama.cpp en `~/qwen4/` (GGUF Q4/IQ2, LookAtMyQuant).
+No sirve aquí: son cuantizaciones agresivas y llama.cpp no expone el encoder ni las capas
+intermedias.

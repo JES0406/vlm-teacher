@@ -56,6 +56,9 @@ and skips existing shards when relaunched, so an interrupted run resumes where i
   lr × wd chosen on 5k stratified train images (50 per class, seed 0), then retrained on all 50k;
   train uses both views. The saved probe has the standardisation folded in, so
   `logits = features_pair2 @ W.T + b` on the raw exported features.
+- **Qwen4 without remote code.** If a repo's processor needs `trust_remote_code` and ships a
+  `tokenizer-compat/` folder (Qwen4), `load_model` builds the processor from standard parts
+  instead; the repo's own code is never run.
 - Everything runs under `torch.no_grad()`, `model.eval()`, frozen weights.
 
 ## Export contract (`exports/<id>/`)
@@ -67,6 +70,17 @@ and skips existing shards when relaunched, so an interrupted run resumes where i
 | `labels_{train,test}.npy` | int64 (N,) |
 | `probe.pt` | `{"weight": (100, d), "bias": (100,)}` |
 | `meta.json` | checkpoint + snapshot, resolution, layer pairs, probe accuracy, commits |
+
+The same files are also hard-linked into the layout TopKD-imat's `CachedTeacher` reads
+(`manifest.json` + `{train,test}/{orig,flip}/{logits,pair_<k>}.npy`, format
+`topkd-teacher-export` v1, branch `refactor/libreria-limpia`), so the export directory is passed
+as is:
+
+```bash
+cd TopKD-imat && uv run python -m topkd_imat.training.run --condition KD+Top \
+    --supervision label-supervised --init scratch --dataset CIFAR-100 --student resnet8x4 \
+    --random-crop off --teacher ../vlm-teacher/exports/A
+```
 
 `src.export` checks shapes, dtypes, label order against torchvision's CIFAR-100, and that the
 logits equal the probe applied to the last pair's features.
