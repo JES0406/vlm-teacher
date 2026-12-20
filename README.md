@@ -39,6 +39,18 @@ uv run python -m src.export  --config configs/A.yaml   # exports/A/ + meta.json,
 Extraction writes shards of `batch_size * save_every` images to `cache/<id>/<split>_<view>/shards/`
 and skips existing shards when relaunched, so an interrupted run resumes where it stopped.
 
+## Classify an image
+
+```bash
+uv run python -m src.predict --head encoder img.png              # heads from hub/ (src.hub)
+uv run python -m src.predict --head encoder --repo <user>/<repo> img.png   # heads from the Hub
+```
+
+The image is reduced to 32×32 first, like CIFAR-100, then follows the training path. Prints the
+top-5 classes. `python -m src.hub --out hub [--push <user>/<repo>]` builds the Hugging Face repo
+(linear heads in safetensors, per-head config with base revision, layer, pooling and labels,
+and the model card).
+
 ## Design choices
 
 - **Preprocessing.** 32×32 → `resolution` (224) with PIL bicubic, then the Qwen processor's

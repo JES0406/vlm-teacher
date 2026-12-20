@@ -70,6 +70,3 @@ procesador con piezas estándar (tokenizer y plantilla de `tokenizer-compat/`, e
 a 224 px, como los Qwen3.5. Qwen4 usa hyper-connections (4 flujos residuales); el extractor
 promedia los flujos en las capas intermedias del LLM.
 
-Hay además un montaje para servir Qwen4 con llama.cpp en `~/qwen4/` (GGUF Q4/IQ2, LookAtMyQuant).
-No sirve aquí: son cuantizaciones agresivas y llama.cpp no expone el encoder ni las capas
-intermedias.
