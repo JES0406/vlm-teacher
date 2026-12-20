@@ -1,0 +1,15 @@
+[project]
+name = "vlm-teacher"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "accelerate>=1.16.0",
+    "numpy>=2.4.6",
+    "pillow>=13.0.0",
+    "pyyaml>=6.0.5",
+    "safetensors>=0.8.0",
+    "torch>=2.8",
+    "torchvision>=0.29.2",
+    "tqdm>=4.70.2",
+    "transformers==5.27.1",
+]

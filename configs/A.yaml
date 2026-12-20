@@ -1,0 +1,26 @@
+# T1 — variant A: Qwen vision encoder only, mean of output tokens, + linear probe.
+id: A
+variant: encoder
+model:
+  checkpoint: Qwen/Qwen3.5-27B   # decided in phase 0 (notes/phase0_model_selection.md)
+  revision: null                 # null = latest; the resolved snapshot goes to meta.json
+  dtype: bfloat16
+resolution: 224                  # 32x32 -> 224x224 bicubic (multiple of patch*merge = 32)
+# One entry per Layer Pair, shallowest first; the last one is the probe input.
+# A fractional index is a relative depth inside that module list.
+layers:
+  - {name: vis_block_33, module: "visual.blocks[0.33]", pool: mean}
+  - {name: vis_block_67, module: "visual.blocks[0.67]", pool: mean}
+  - {name: vis_merger,   module: visual.merger,         pool: mean}
+extra_features: []
+batch_size: 256
+save_every: 20                   # batches per resumable shard
+seed: 0
+probe:
+  val_size: 5000                 # held out of train (50/class) to choose lr and wd
+  train_views: [orig, flip]      # flip is free augmentation for the probe
+  lrs: [3.0e-4, 1.0e-3, 3.0e-3]
+  wds: [1.0e-4, 1.0e-2, 1.0e-1]
+  epochs: 60
+  batch_size: 1024
+paths: {data: data, cache: cache/A, export: exports/A}

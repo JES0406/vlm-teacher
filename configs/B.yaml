@@ -1,0 +1,28 @@
+# T2 — variant B: full model, last-token hidden state of the LLM's last layer, + linear probe
+# (the probe replaces the LM head).
+id: B
+variant: full
+model:
+  checkpoint: Qwen/Qwen3.5-27B
+  revision: null
+  dtype: bfloat16
+resolution: 224
+prompt: "What object is in this image?"
+chat_template_kwargs: {enable_thinking: false}
+layers:
+  - {name: llm_layer_33, module: "language_model.layers[0.33]", pool: last}
+  - {name: llm_layer_67, module: "language_model.layers[0.67]", pool: last}
+  - {name: llm_final,    module: language_model,                pool: last}   # post final norm
+extra_features:
+  - {name: llm_final_imgmean, module: language_model, pool: image_mean}
+batch_size: 128
+save_every: 20
+seed: 0
+probe:
+  val_size: 5000
+  train_views: [orig, flip]
+  lrs: [3.0e-4, 1.0e-3, 3.0e-3]
+  wds: [1.0e-4, 1.0e-2, 1.0e-1]
+  epochs: 60
+  batch_size: 1024
+paths: {data: data, cache: cache/B, export: exports/B}
