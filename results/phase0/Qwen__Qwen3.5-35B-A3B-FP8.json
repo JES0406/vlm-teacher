@@ -1,0 +1,124 @@
+{
+  "model": {
+    "checkpoint": "Qwen/Qwen3.5-35B-A3B-FP8",
+    "snapshot": "9d1823d2dee688a6b25e77009dc727688c44936e",
+    "dtype": "bfloat16",
+    "architecture": "Qwen3_5MoeForConditionalGeneration"
+  },
+  "gpu": "NVIDIA H200 MIG 3g.71gb",
+  "gpu_total_gb": 74.893492224,
+  "load_seconds": 16.9,
+  "weights_gb": 36.61,
+  "variants": {
+    "A": {
+      "n": 1000,
+      "batch_size": 256,
+      "resolution": 224,
+      "seconds": 2.8,
+      "img_per_s": 355.5,
+      "peak_gb": 39.53,
+      "dims": {
+        "vis_block_33": 1152,
+        "vis_block_67": 1152,
+        "vis_merger": 2048
+      },
+      "layers": [
+        {
+          "name": "vis_block_33",
+          "module": "visual.blocks.9",
+          "pool": "mean"
+        },
+        {
+          "name": "vis_block_67",
+          "module": "visual.blocks.18",
+          "pool": "mean"
+        },
+        {
+          "name": "vis_merger",
+          "module": "visual.merger",
+          "pool": "mean"
+        }
+      ],
+      "quick_probe": {
+        "n_train": 5000,
+        "n_test": 2000,
+        "vis_block_33": {
+          "top1": 62.950003147125244,
+          "top5": 90.35000205039978,
+          "wd": 0.01
+        },
+        "vis_block_67": {
+          "top1": 85.25000214576721,
+          "top5": 97.90000319480896,
+          "wd": 0.01
+        },
+        "vis_merger": {
+          "top1": 85.50000190734863,
+          "top5": 97.65000343322754,
+          "wd": 0.01
+        }
+      }
+    },
+    "B": {
+      "n": 1000,
+      "batch_size": 128,
+      "resolution": 224,
+      "seconds": 10.2,
+      "img_per_s": 98.3,
+      "peak_gb": 38.31,
+      "dims": {
+        "llm_layer_33": 2048,
+        "llm_layer_67": 2048,
+        "llm_final": 2048,
+        "llm_final_imgmean": 2048
+      },
+      "layers": [
+        {
+          "name": "llm_layer_33",
+          "module": "language_model.layers.13",
+          "pool": "last"
+        },
+        {
+          "name": "llm_layer_67",
+          "module": "language_model.layers.27",
+          "pool": "last"
+        },
+        {
+          "name": "llm_final",
+          "module": "language_model",
+          "pool": "last"
+        },
+        {
+          "name": "llm_final_imgmean",
+          "module": "language_model",
+          "pool": "image_mean"
+        }
+      ],
+      "quick_probe": {
+        "n_train": 5000,
+        "n_test": 2000,
+        "llm_layer_33": {
+          "top1": 73.80000352859497,
+          "top5": 92.7500069141388,
+          "wd": 0.01
+        },
+        "llm_layer_67": {
+          "top1": 67.55000352859497,
+          "top5": 89.90000486373901,
+          "wd": 0.01
+        },
+        "llm_final": {
+          "top1": 85.30000448226929,
+          "top5": 96.45000696182251,
+          "wd": 0.1
+        },
+        "llm_final_imgmean": {
+          "top1": 86.05000376701355,
+          "top5": 97.50000238418579,
+          "wd": 0.01
+        }
+      }
+    }
+  },
+  "commit": "cc212e84d759aaf1d458a97efdecb253a1d5433f"
+}
