@@ -24,7 +24,7 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "results" / "figures"
-EXP = ROOT / "exports" / "A"
+EXP = ROOT / "exports" / (sys.argv[1] if len(sys.argv) > 1 else "A")  # e.g. A_q35moe
 CIFAR = ROOT / "data" / "cifar-100-python"
 
 # Reference palette (dataviz skill, light mode): slots 1-3 validate all-pairs for scatter.
@@ -88,10 +88,10 @@ def arrow(ax, x0, y0, x1, y1):
                                  color=INK2, lw=1.1))
 
 
-def page1(imgs, y, names, probs, acc):
+def page1(imgs, y, names, probs, acc, model: str, dim: int):
     fig = page(1, "Can an LLM be used\nas a classifier?", "")
     fig.texts[1].set_text("")
-    fig.text(0.07, 0.82, "Qwen3.5-27B, frozen, plus one linear layer, on CIFAR-100",
+    fig.text(0.07, 0.82, f"{model}, frozen, plus one linear layer, on CIFAR-100",
              fontsize=9.5, color=INK2)
     ax = fig.add_axes([0.0, 0.225, 1.0, 0.575])
     ax.set_xlim(0, 1), ax.set_ylim(0, 1), ax.axis("off")
@@ -100,17 +100,17 @@ def page1(imgs, y, names, probs, acc):
     ax.imshow(imgs[i], extent=(0.07, 0.27, 0.74, 0.94), interpolation="nearest", zorder=3)
     ax.text(0.17, 0.705, "32×32 image", ha="center", fontsize=8, color=INK2)
     arrow(ax, 0.29, 0.84, 0.36, 0.84)
-    box(ax, 0.37, 0.76, 0.56, 0.16, "Qwen3.5-27B, frozen",
-        "nothing inside is trained", face="#f5f5f5", edge=INK2)
+    box(ax, 0.37, 0.76, 0.56, 0.16, model,
+        "frozen: nothing inside is trained", face="#f5f5f5", edge=INK2)
     # two halves of the model
-    box(ax, 0.07, 0.47, 0.40, 0.16, "Vision encoder", "→ image features (5,120)",
+    box(ax, 0.07, 0.47, 0.40, 0.16, "Vision encoder", f"→ image features ({dim:,})",
         face=SURFACE, edge=INK2)
     box(ax, 0.53, 0.47, 0.40, 0.16, "Language model", face=SURFACE, edge=MUTED, ls="--",
         ink="#9a9a9a")
     arrow(ax, 0.52, 0.76, 0.30, 0.635)
     arrow(ax, 0.27, 0.47, 0.27, 0.385)
-    box(ax, 0.07, 0.22, 0.86, 0.16, "Linear layer  5,120 → 100", "the only part trained: "
-        "~512K parameters, ~1 minute", face="#eaf2fc", edge=S1, lw=1.6)
+    box(ax, 0.07, 0.22, 0.86, 0.16, f"Linear layer  {dim:,} → 100", "the only part trained: "
+        f"~{round((dim * 100 + 100) / 1e3, -1):.0f}K parameters, ~1 minute", face="#eaf2fc", edge=S1, lw=1.6)
     arrow(ax, 0.50, 0.22, 0.50, 0.15)
     # output: top-3 probabilities as thin bars
     top = np.argsort(-probs[i])[:3]
@@ -254,8 +254,14 @@ def main():
     assert (y == np.load(EXP / "labels_test.npy")).all()
     probs = softmax(np.load(EXP / "logits_test_orig.npy"))
     meta = json.loads((EXP / "meta.json").read_text())
-    acc = meta["probe"]["accuracy"]["test_orig"]
-    figs = [page1(imgs, y, names, probs, acc), page2(imgs, y, names, probs), page3(),
+    run = EXP.name  # headline = mean over the 3 probe seeds, as in the post
+    runs = [json.loads((ROOT / "results" / f"probe_{run}_seed0.json").read_text())]
+    runs += [json.loads((ROOT / "results" / "probe_seeds" / f"{run}_seed{k}.json").read_text())
+             for k in (1, 2)]
+    acc = {k: float(np.mean([r["accuracy"]["test_orig"][k] for r in runs])) for k in ("top1", "top5")}
+    model = meta["checkpoint"].split("/")[-1].replace("-FP8", "")
+    dim = meta["layer_pairs"][-1]["dim"]
+    figs = [page1(imgs, y, names, probs, acc, model, dim), page2(imgs, y, names, probs), page3(),
             page4(yc, coarse)]
     with PdfPages(OUT / "linkedin_carousel.pdf") as pdf:
         for n, fig in enumerate(figs, 1):

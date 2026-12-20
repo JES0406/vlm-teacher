@@ -29,22 +29,23 @@ def cifar100_classes(data_dir: Path) -> list[str]:
     return CIFAR100(str(data_dir), train=False, download=True).classes
 
 
-def acc_mean_std(variant: str, split: str, k: str) -> tuple[float, float]:
+def acc_mean_std(variant: str, split: str, k: str, tag: str | None = None) -> tuple[float, float]:
     import numpy as np
 
-    runs = [json.loads((ROOT / "results" / f"probe_{variant}_seed0.json").read_text())]
-    runs += [json.loads((ROOT / "results" / "probe_seeds" / f"{variant}_seed{s}.json").read_text())
+    run = variant + (f"_{tag}" if tag else "")
+    runs = [json.loads((ROOT / "results" / f"probe_{run}_seed0.json").read_text())]
+    runs += [json.loads((ROOT / "results" / "probe_seeds" / f"{run}_seed{s}.json").read_text())
              for s in (1, 2)]
     a = np.array([r["accuracy"][split][k] for r in runs])
     return float(a.mean()), float(a.std(ddof=1))
 
 
-def build(out: Path) -> dict:
+def build(out: Path, tag: str | None = None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     classes = cifar100_classes(ROOT / "data")
     summary = {}
     for vid, name in VARIANTS.items():
-        exp = ROOT / "exports" / vid
+        exp = ROOT / "exports" / (vid + (f"_{tag}" if tag else ""))
         meta = json.loads((exp / "meta.json").read_text())
         probe = torch.load(exp / "probe.pt")
         d = out / name
@@ -52,8 +53,8 @@ def build(out: Path) -> dict:
         save_file({"weight": probe["weight"].contiguous(), "bias": probe["bias"].contiguous()},
                   d / "head.safetensors")
         last = meta["layer_pairs"][-1]
-        t1, t1s = acc_mean_std(vid, "test_orig", "top1")
-        t5, t5s = acc_mean_std(vid, "test_orig", "top5")
+        t1, t1s = acc_mean_std(vid, "test_orig", "top1", tag)
+        t5, t5s = acc_mean_std(vid, "test_orig", "top5", tag)
         cfg = {
             "variant": name,
             "base_model": meta["checkpoint"],
@@ -73,17 +74,33 @@ def build(out: Path) -> dict:
             "code_commit": meta["commit"],
         }
         write_json(d / "config.json", cfg)
-        summary[name] = cfg
-    (out / "README.md").write_text(card(summary))
+        em = json.loads((ROOT / "cache" / exp.name / "extract_meta.json").read_text())
+        summary[name] = {**cfg, "_extract_min": sum(v["seconds"] for v in em["stats"].values()) / 60}
+    (out / "README.md").write_text(card(summary, quant_note(summary["encoder"]["base_model"])))
     shutil.copy(ROOT / "LICENSE", out / "LICENSE") if (ROOT / "LICENSE").exists() else None
     return summary
 
 
-def card(s: dict) -> str:
+def quant_note(ckpt: str) -> str:
+    from huggingface_hub import snapshot_download
+
+    q = json.loads((Path(snapshot_download(ckpt, allow_patterns=["config.json"])) / "config.json")
+                   .read_text()).get("quantization_config")
+    if not q:
+        return ""
+    return (f"The base checkpoint is quantized ({q['quant_method']}) in the language model only; "
+            "its vision encoder is kept in bf16, so the `encoder/` head runs at full precision.")
+
+
+def card(s: dict, note: str = "") -> str:
     e, f = s["encoder"]["cifar100_test"], s["full"]["cifar100_test"]
+    base = s["encoder"]["base_model"]
+    short = base.split("/")[-1].replace("-FP8", "")
+    de, df = s["encoder"]["input_layer"]["dim"], s["full"]["input_layer"]["dim"]
+    slug = short.lower() + "-cifar100-linear-probe"
     return f"""---
 license: apache-2.0
-base_model: Qwen/Qwen3.5-27B
+base_model: {base}
 library_name: pytorch
 pipeline_tag: image-classification
 datasets:
@@ -96,7 +113,7 @@ tags:
 - knowledge-distillation
 - qwen3.5
 model-index:
-- name: qwen3.5-27b-cifar100-linear-probe
+- name: {slug}
   results:
   - task: {{type: image-classification}}
     dataset: {{name: CIFAR-100, type: uoft-cs/cifar100, split: test}}
@@ -107,17 +124,17 @@ model-index:
     - {{type: accuracy, name: top-5 (full model), value: {f['top5']}}}
 ---
 
-# Qwen3.5-27B as a CIFAR-100 classifier (linear probe)
+# {short} as a CIFAR-100 classifier (linear probe)
 
-Can an LLM be used as a classifier? Here **Qwen3.5-27B stays frozen** (no fine-tuning, no LoRA)
+Can an LLM be used as a classifier? Here **{short} stays frozen** (no fine-tuning, no LoRA)
 and only **one linear layer of 100 outputs** is trained on top of its features. This repo holds
 those linear heads; the base weights are the official
-[`Qwen/Qwen3.5-27B`](https://huggingface.co/Qwen/Qwen3.5-27B).
+[`{base}`](https://huggingface.co/{base}). {note}
 
 | Head | Features | CIFAR-100 test top-1 | top-5 |
 | --- | --- | --- | --- |
-| `encoder/` | vision encoder only: mean of the merger's output tokens (d = 5120) | **{e['top1']:.2f} ± {e['top1_std']:.2f}** | **{e['top5']:.2f} ± {e['top5_std']:.2f}** |
-| `full/` | full model: last-token hidden state of the LLM's last layer, prompt *"What object is in this image?"* (d = 5120) | {f['top1']:.2f} ± {f['top1_std']:.2f} | {f['top5']:.2f} ± {f['top5_std']:.2f} |
+| `encoder/` | vision encoder only: mean of the merger's output tokens (d = {de}) | **{e['top1']:.2f} ± {e['top1_std']:.2f}** | **{e['top5']:.2f} ± {e['top5_std']:.2f}** |
+| `full/` | full model: last-token hidden state of the LLM's last layer, prompt *"What object is in this image?"* (d = {df}) | {f['top1']:.2f} ± {f['top1_std']:.2f} | {f['top5']:.2f} ± {f['top5_std']:.2f} |
 
 Mean ± std over 3 probe seeds. Images are CIFAR-100's 32×32, upscaled to 224×224 (bicubic).
 The full model does not beat its own vision encoder: for classification the language layers
@@ -146,8 +163,9 @@ prompt, the class names and the probe's hyperparameters.
 - Features: one frozen pass over CIFAR-100 train/test, original and horizontally flipped.
 - Probe: AdamW, one-cycle cosine, cross-entropy on standardised features (folded into the saved
   weights); lr and weight decay chosen on 5,000 held-out train images, then retrained on all 50,000.
-- Hardware: one H200 MIG slice (71 GB). Feature extraction: ~6 min (encoder) / ~32 min (full
-  model) for 120k images; the probe trains in about a minute.
+- Hardware: one H200 MIG slice (71 GB). Feature extraction: ~{s['encoder']['_extract_min']:.0f} min
+  (encoder) / ~{s['full']['_extract_min']:.0f} min (full model) for 120k images; the probe trains
+  in about a minute.
 
 ## License
 
@@ -159,9 +177,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", default="hub")
     p.add_argument("--push", default=None, help="<user>/<repo> to upload to")
+    p.add_argument("--tag", default=None, help="exports/<A|B>_<tag> instead of exports/<A|B>")
     args = p.parse_args()
     out = ROOT / args.out
-    summary = build(out)
+    summary = build(out, args.tag)
     print(json.dumps({k: v["cifar100_test"] for k, v in summary.items()}, indent=1))
     if args.push:
         from huggingface_hub import HfApi
@@ -169,7 +188,7 @@ def main():
         api = HfApi()
         api.create_repo(args.push, repo_type="model", exist_ok=True)
         api.upload_folder(folder_path=str(out), repo_id=args.push, repo_type="model",
-                          commit_message="Linear heads for Qwen3.5-27B on CIFAR-100")
+                          commit_message=f"Linear heads for {summary['encoder']['base_model']} on CIFAR-100")
         print(f"https://huggingface.co/{args.push}")
 
 
