@@ -20,7 +20,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from .common import (SPLITS, VIEWS, git_commit, parse_args, seed_everything, write_json)
+from .common import ROOT, VIEWS, git_commit, parse_args, seed_everything, write_json
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -84,8 +84,13 @@ def load_feats(cache: Path, name: str, split: str, view: str) -> torch.Tensor:
 
 
 def main():
-    args, cfg = parse_args(__doc__)
+    args, cfg = parse_args(__doc__, lambda p: p.add_argument(
+        "--seed", type=int, default=None,
+        help="repeat with another seed: writes only results/probe_seeds/<id>_seed<n>.json"))
     pc = cfg["probe"]
+    repeat = args.seed is not None and args.seed != cfg["seed"]
+    if args.seed is not None:
+        cfg["seed"] = args.seed
     seed_everything(cfg["seed"])
     cache = Path(cfg["paths"]["cache"])
     feat = cfg["layers"][-1]["name"]  # last Layer Pair = probe input
@@ -127,12 +132,19 @@ def main():
         for split, xs, ys in (("train", x_tr, y_tr), ("test", x_te, y_te)):
             for v in VIEWS:
                 logits = xs[v] @ W.T + b
-                np.save(cache / f"logits_{split}_{v}.npy", logits.cpu().numpy().astype(np.float32))
+                if not repeat:
+                    np.save(cache / f"logits_{split}_{v}.npy",
+                            logits.cpu().numpy().astype(np.float32))
                 results[f"{split}_{v}"] = topk_acc(logits, ys)
             avg = (xs["orig"] @ W.T + b).softmax(1) + (xs["flip"] @ W.T + b).softmax(1)
             results[f"{split}_tta"] = topk_acc(avg, ys)
     for k, v in results.items():
         print(f"{k:12s} top1={v['top1']:.2f} top5={v['top5']:.2f}")
+    if repeat:
+        write_json(ROOT / "results" / "probe_seeds" / f"{cfg['id']}_seed{cfg['seed']}.json", {
+            "feature": feat, "grid": grid, "best": {"lr": best["lr"], "wd": best["wd"]},
+            "accuracy": results, "seed": cfg["seed"], "commit": git_commit()})
+        return
 
     torch.save({**folded, "feature": feat, "in_features": W.shape[1], "num_classes": n_classes},
                cache / "probe.pt")
