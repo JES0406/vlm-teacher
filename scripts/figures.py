@@ -105,8 +105,8 @@ def page1(imgs, y, names, probs, acc):
     # two halves of the model
     box(ax, 0.07, 0.47, 0.40, 0.16, "Vision encoder", "→ image features (5,120)",
         face=SURFACE, edge=INK2)
-    box(ax, 0.53, 0.47, 0.40, 0.16, "Language model", "not needed: adds nothing",
-        face=SURFACE, edge=MUTED, ls="--", ink="#9a9a9a")
+    box(ax, 0.53, 0.47, 0.40, 0.16, "Language model", face=SURFACE, edge=MUTED, ls="--",
+        ink="#9a9a9a")
     arrow(ax, 0.52, 0.76, 0.30, 0.635)
     arrow(ax, 0.27, 0.47, 0.27, 0.385)
     box(ax, 0.07, 0.22, 0.86, 0.16, "Linear layer  5,120 → 100", "the only part trained: "
@@ -171,16 +171,20 @@ def page2(imgs, y, names, probs):
 # ----------------------------------------------------------------------------- page 3
 
 
+def full_probe_top1(variant: str, tag: str | None) -> float:
+    """Test top-1 of the full-data probe, mean over seeds 0-2."""
+    run = variant + (f"_{tag}" if tag else "")
+    runs = [json.loads((ROOT / "cache" / run / "probe_metrics.json").read_text())]
+    runs += [json.loads((ROOT / "results" / "probe_seeds" / f"{run}_seed{k}.json").read_text())
+             for k in (1, 2)]
+    return float(np.mean([r["accuracy"]["test_orig"]["top1"] for r in runs]))
+
+
 def page3():
-    rows = [("Qwen3.5-27B", "Qwen__Qwen3.5-27B"), ("Qwen3.5-35B-A3B", "Qwen__Qwen3.5-35B-A3B-FP8"),
-            ("Qwen4-35B-A3B", "Qwen__Qwen4-35B-A3B-FP8")]
-    vals = []
-    for name, f in rows:
-        d = json.loads((ROOT / "results" / "phase0" / f"{f}.json").read_text())["variants"]
-        vals.append((name, d["A"]["quick_probe"]["vis_merger"]["top1"],
-                     d["B"]["quick_probe"]["llm_final"]["top1"]))
+    rows = [("Qwen3.5-27B", None), ("Qwen3.5-35B-A3B", "q35moe"), ("Qwen4-35B-A3B", "q4")]
+    vals = [(name, full_probe_top1("A", tag), full_probe_top1("B", tag)) for name, tag in rows]
     fig = page(3, "The LLM adds nothing", "Top-1 accuracy of a linear layer on each model's "
-               "features.\nThe vision encoder alone is as good or better, and newer\nisn't better.")
+               "features.\nThe vision encoder alone beats the full model in all three,\nand the newest model (Qwen4) is not the best.")
     ax = fig.add_axes([0.30, 0.30, 0.62, 0.42])
     ys = np.arange(len(vals))[::-1]
     for yy, (name, enc, full) in zip(ys, vals):
@@ -192,7 +196,9 @@ def page3():
         ax.text(hi[0] + 0.35, yy, f"{hi[0]:.1f}", ha="left", va="center", fontsize=8, color=INK)
         ax.text(-0.04, yy, name, transform=ax.get_yaxis_transform(), ha="right", va="center",
                 fontsize=9, fontweight="bold")
-    ax.set_xlim(75, 89), ax.set_ylim(-0.6, len(vals) - 0.4)
+    lo_x = np.floor(min(min(v[1:]) for v in vals) - 2)
+    hi_x = np.ceil(max(max(v[1:]) for v in vals) + 1.5)
+    ax.set_xlim(lo_x, hi_x), ax.set_ylim(-0.6, len(vals) - 0.4)
     ax.set_yticks([])
     ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:.0f}%"))
     ax.grid(axis="x", color=GRID, lw=0.6), ax.set_axisbelow(True)
@@ -203,10 +209,9 @@ def page3():
     fig.text(0.335, 0.745, "vision encoder only", fontsize=8.5, va="center")
     fig.text(0.62, 0.745, "●", color=S2, fontsize=11, va="center")
     fig.text(0.655, 0.745, "full model (LLM)", fontsize=8.5, va="center")
-    fig.text(0.07, 0.17, "Quick comparison: 5,000 training and 2,000 test images per model,\n"
-             "same recipe for all. With the full training set, Qwen3.5-27B reaches\n"
-             "89.0% (encoder) and 88.2% (full model).", fontsize=7.5, color=INK2,
-             linespacing=1.5)
+    fig.text(0.07, 0.17, "Linear layer trained on all 50,000 CIFAR-100 training images and\n"
+             "tested on the 10,000 test images; mean of 3 seeds. Same recipe for\n"
+             "every model.", fontsize=7.5, color=INK2, linespacing=1.5)
     return fig
 
 
@@ -238,9 +243,8 @@ def page4(y_coarse, coarse_names):
     ax.set_xticks([]), ax.set_yticks([])
     for s in ax.spines.values():
         s.set_visible(False)
-    fig.text(0.07, 0.10, "Part 2: can a network 20,000× smaller learn from this,\n"
-             "and copy the shape of these clouds (TopKD)?", fontsize=10, fontweight="bold",
-             linespacing=1.4)
+    fig.text(0.07, 0.10, "Coming soon: Distilling the topology of the LLM\n"
+             "into 1M parameters.", fontsize=10, fontweight="bold", linespacing=1.4)
     return fig
 
 

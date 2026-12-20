@@ -86,7 +86,7 @@ def load_feats(cache: Path, name: str, split: str, view: str) -> torch.Tensor:
 def main():
     args, cfg = parse_args(__doc__, lambda p: p.add_argument(
         "--seed", type=int, default=None,
-        help="repeat with another seed: writes only results/probe_seeds/<id>_seed<n>.json"))
+        help="repeat with another seed: writes only results/probe_seeds/<id>[_<tag>]_seed<n>.json"))
     pc = cfg["probe"]
     repeat = args.seed is not None and args.seed != cfg["seed"]
     if args.seed is not None:
@@ -141,7 +141,8 @@ def main():
     for k, v in results.items():
         print(f"{k:12s} top1={v['top1']:.2f} top5={v['top5']:.2f}")
     if repeat:
-        write_json(ROOT / "results" / "probe_seeds" / f"{cfg['id']}_seed{cfg['seed']}.json", {
+        run_id = cfg["id"] + (f"_{args.tag}" if args.tag else "")
+        write_json(ROOT / "results" / "probe_seeds" / f"{run_id}_seed{cfg['seed']}.json", {
             "feature": feat, "grid": grid, "best": {"lr": best["lr"], "wd": best["wd"]},
             "accuracy": results, "seed": cfg["seed"], "commit": git_commit()})
         return
